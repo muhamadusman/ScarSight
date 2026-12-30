@@ -1,6 +1,7 @@
 {
   "channel": "pallor",
-  "threshold": 0.3031,
+  "classifier": "svm",
+  "threshold": 0.2298,
   "top": 10,
   "accept": 0.5,
   "mean_colour_control_auc": 0.565,
@@ -18,17 +19,7 @@
     "seed": 0.45,
     "grow": 0.25,
     "min_area": 40,
-    "max_area": 3500
-  },
-  "feature_importance": {
-    "mean_red": 0.14,
-    "mean_green": 0.115,
-    "mean_blue": 0.159,
-    "energy": 0.1,
-    "entropy": 0.081,
-    "aspect_ratio": 0.119,
-    "area": 0.086,
-    "compactness": 0.123,
-    "perimeter": 0.076
+    "max_area": 3500,
+    "disc_radius": 0.09
   }
 }

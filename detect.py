@@ -7,9 +7,8 @@ import pickle
 from pathlib import Path
 
 import cv2
-import numpy as np
 
-from run_all import ACCEPT, score
+from classify import ACCEPT
 from scarsight import overlay, process
 
 if __name__ == "__main__":
@@ -22,8 +21,8 @@ if __name__ == "__main__":
     a.out.mkdir(parents=True, exist_ok=True)
     for photo in a.photos:
         img, _, _, labels, feats = process(photo, saved["config"])
-        keep = saved["model"].predict_proba(feats)[:, 1] >= ACCEPT if len(feats) else np.zeros(0, bool)
-        s = score(saved["model"], [feats])[0] if len(feats) else 0.0
+        keep = saved["model"].proba(feats) >= ACCEPT
+        s = saved["model"].score([feats])[0]
         cv2.imwrite(str(a.out / f"{photo.stem}_marks.png"), overlay(img, labels, keep))
         print(f"{photo}: {'laser marks' if s >= saved['threshold'] else 'no laser marks'} "
               f"(score {s:.2f}, threshold {saved['threshold']:.2f}, {keep.sum()} regions drawn)")

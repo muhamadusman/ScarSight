@@ -1,7 +1,7 @@
 """Train on the RFMiD training split, pick the threshold on validation, score the test split.
 
     python run_all.py                  # data/manifest.csv written by download_data.py
-    python run_all.py --channel green  # enhancement on the green channel only
+    python run_all.py --channel gray   # grey image, as in the paper
 """
 import argparse
 import csv
@@ -19,13 +19,14 @@ import numpy as np
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import roc_auc_score, roc_curve
 
-from scarsight import FEATURES, Config, overlay, process
+from classify import ACCEPT, TOP, RegionClassifier
+from scarsight import Config, overlay, process
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
-TOP = 10       # regions that vote in the image score
-ACCEPT = 0.5   # region probability above which a region is drawn as a laser mark
+# best start / grow threshold per channel, from compare.py
+THRESHOLDS = {"gray": (0.25, 0.15), "green": (0.25, 0.15), "pallor": (0.45, 0.25)}
 
 
 def extract(path, cfg):
@@ -45,21 +46,6 @@ def load(rows, cfg, workers, cache):
         out = list(ex.map(partial(extract, cfg=cfg), [r["path"] for r in rows], chunksize=4))
     cache.write_bytes(pickle.dumps(dict(key=key, out=out)))
     return out
-
-
-def fit(feats, y):
-    """Region classifier. Regions inherit the label of their image; every image weighs the same."""
-    X = np.vstack(feats)
-    n = np.array([len(f) for f in feats])
-    model = RandomForestClassifier(300, min_samples_leaf=10, class_weight="balanced", n_jobs=-1, random_state=0)
-    return model.fit(X, np.repeat(y, n), sample_weight=np.repeat(1 / np.maximum(n, 1), n))
-
-
-def score(model, feats):
-    """Image score: the ten highest region probabilities, summed and divided by ten."""
-    n = np.array([len(f) for f in feats])
-    p = model.predict_proba(np.vstack(feats))[:, 1]
-    return np.array([np.sort(q)[::-1][:TOP].sum() / TOP for q in np.split(p, np.cumsum(n)[:-1])])
 
 
 def wilson(k, n, z=1.96):
@@ -89,7 +75,7 @@ def evaluate(name, y, s, t):
 def panel(row, cfg, model, path, note):
     """Photograph, blob response, candidates, accepted marks."""
     img, mask, response, labels, feats = process(row["path"], cfg)
-    keep = model.predict_proba(feats)[:, 1] >= ACCEPT if len(feats) else np.zeros(0, bool)
+    keep = model.proba(feats) >= ACCEPT
     clean = img.copy()
     clean[mask == 0] = 0
     shots = [clean[:, :, ::-1], response, labels > 0, overlay(clean, labels, keep)[:, :, ::-1]]
@@ -109,11 +95,13 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--manifest", type=Path, default=Path("data/manifest.csv"))
     ap.add_argument("--out", type=Path, default=Path("results"))
-    ap.add_argument("--channel", choices=["pallor", "green", "both"], default="pallor")
+    ap.add_argument("--channel", choices=list(THRESHOLDS), default="pallor")
+    ap.add_argument("--classifier", choices=["svm", "forest"], default="svm")
     ap.add_argument("--workers", type=int, default=8)
     a = ap.parse_args()
     start = time.time()
-    cfg = replace(Config(), channel=a.channel)
+    seed, grow = THRESHOLDS[a.channel]
+    cfg = replace(Config(), channel=a.channel, seed=seed, grow=grow)
     (a.out / "figures").mkdir(parents=True, exist_ok=True)
     rows = list(csv.DictReader(open(a.manifest)))
     data = load(rows, cfg, a.workers, a.manifest.parent / f"features_{a.channel}.pkl")
@@ -125,8 +113,8 @@ def main():
     dr = np.array(["DR" in r["findings"].split() for r in rows])
 
     train, val, test = (split == f"rfmid/{s}" for s in ("train", "val", "test"))
-    model = fit([f for f, k in zip(feats, train) if k], y[train])
-    s = score(model, feats)
+    model = RegionClassifier(a.classifier).fit([f for f, k in zip(feats, train) if k], y[train])
+    s = model.score(feats)
     fpr, tpr, thr = roc_curve(y[val], s[val])
     t = float(thr[np.argmax(tpr - fpr)])
 
@@ -153,9 +141,8 @@ def main():
         w.writerow(["dataset", "split", "id", "laser", "size", "candidates", "score", "predicted"])
         for r, c, ft, v in zip(rows, camera, feats, s):
             w.writerow([r["dataset"], r["split"], r["id"], r["laser"], c, len(ft), round(v, 4), int(v >= t)])
-    summary = dict(channel=a.channel, threshold=round(t, 4), top=TOP, accept=ACCEPT,
-                   mean_colour_control_auc=round(control_auc, 3), config=asdict(cfg),
-                   feature_importance={k: round(float(v), 3) for k, v in zip(FEATURES, model.feature_importances_)})
+    summary = dict(channel=a.channel, classifier=a.classifier, threshold=round(t, 4), top=TOP, accept=ACCEPT,
+                   mean_colour_control_auc=round(control_auc, 3), config=asdict(cfg))
     (a.out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     (a.out / "model.pkl").write_bytes(pickle.dumps(dict(model=model, threshold=t, config=cfg)))
 

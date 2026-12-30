@@ -1,7 +1,7 @@
 """Laser mark segmentation in colour fundus photographs.
 
-Background separation -> contrast enhancement -> candidate regions -> nine colour,
-texture and shape features per region -> region classification -> image decision.
+Background separation -> contrast enhancement -> candidate regions, without the optic disc
+and vessels -> nine colour, texture and shape features per region (classified in classify.py).
 """
 from dataclasses import dataclass
 
@@ -17,12 +17,13 @@ class Config:
     diameter: int = 900        # the field of view is resized to this width in pixels
     rim: float = 0.03          # width of the border strip that is ignored, as a share of the diameter
     background: float = 0.045  # sigma of the background estimate, as a share of the diameter
-    channel: str = "pallor"    # "green", "pallor" or "both" (the larger of the two)
+    channel: str = "pallor"    # "gray" (as in the paper), "green" or "pallor"
     scales: tuple = (4.0, 6.0, 9.0, 13.0)  # sigma of the blob filters in pixels
     seed: float = 0.45         # a candidate must reach this response somewhere
     grow: float = 0.25         # and extends down to this response
     min_area: int = 40
     max_area: int = 3500
+    disc_radius: float = 0.09  # candidates this close to the optic disc are dropped, share of the diameter
 
 
 def separate_background(img, cfg=Config()):
@@ -78,18 +79,22 @@ def blob_response(x, m, cfg):
 def enhance(img, mask, cfg=Config()):
     """Blob response in [0, 1].
 
+    gray:   bright spots on the grey image, as in the paper.
     green:  bright spots on the green channel.
     pallor: spots that are grey next to the orange retina, log(G) + log(B) - 2 log(R).
             Laser scars lose the red of the choroid, also when they are not bright.
     """
     m = mask.astype(np.float32)
-    x = img.astype(np.float32)
-    response = np.zeros(mask.shape, np.float32)
-    if cfg.channel in ("green", "both"):
-        response = blob_response(x[:, :, 1], m, cfg)
-    if cfg.channel in ("pallor", "both"):
-        b, g, r = cv2.split(np.log(cv2.GaussianBlur(x, (0, 0), 1.5) + 8))
-        response = np.maximum(response, blob_response(g + b - 2 * r, m, cfg))
+    if cfg.channel == "pallor":
+        b, g, r = cv2.split(np.log(cv2.GaussianBlur(img.astype(np.float32), (0, 0), 1.5) + 8))
+        x = g + b - 2 * r
+    elif cfg.channel == "green":
+        x = img[:, :, 1].astype(np.float32)
+    elif cfg.channel == "gray":
+        x = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    else:
+        raise ValueError(f"unknown channel {cfg.channel}")
+    response = blob_response(x, m, cfg)
     pad = int(cfg.rim * cfg.diameter)
     # distance to the border instead of an erosion with a large kernel
     dist = cv2.distanceTransform(cv2.copyMakeBorder(mask, 1, 1, 1, 1, cv2.BORDER_CONSTANT), cv2.DIST_L2, 5)
@@ -97,9 +102,41 @@ def enhance(img, mask, cfg=Config()):
     return np.clip(response, 0, 1) * core
 
 
-def candidates(response, cfg=Config()):
-    """Hysteresis threshold, then hole filling and an area limit. Returns a label map."""
+def find_vessels(img, mask, cfg=Config()):
+    """Dark, thin structures on the green channel, by a bottom-hat filter."""
+    green = cv2.GaussianBlur(img[:, :, 1], (0, 0), 1.5)
+    k = round(0.022 * cfg.diameter) | 1
+    hat = cv2.morphologyEx(green, cv2.MORPH_BLACKHAT, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    hat = hat.astype(np.float32) * (cv2.erode(mask, np.ones((2 * k + 1,) * 2, np.uint8), borderValue=0) > 0)
+    inside = hat[mask > 0]
+    vessels = (hat > max(4.0, inside.mean() + 1.5 * inside.std())).astype(np.uint8)
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(vessels)
+    length = np.maximum(stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT])
+    keep = length > 0.08 * cfg.diameter
+    keep[0] = False
+    return keep[lab].astype(np.uint8)
+
+
+def find_disc(img, mask, vessels, cfg=Config()):
+    """Centre (x, y) of the optic disc: a bright spot of disc size where vessels meet."""
+    m = mask.astype(np.float32)
+    x = img[:, :, 1].astype(np.float32) + 0.5 * img[:, :, 2]
+    r = 0.075 * cfg.diameter
+    bright = wide_blur(x, m, 0.5 * r) - wide_blur(x, m, 2.0 * r)
+    density = wide_blur(vessels.astype(np.float32), m, 0.8 * r)
+    inside = cv2.distanceTransform(cv2.copyMakeBorder(mask, 1, 1, 1, 1, cv2.BORDER_CONSTANT),
+                                   cv2.DIST_L2, 5)[1:-1, 1:-1] > 0.5 * r
+    bright = np.clip(bright, 0, None) / (bright[inside].max() + 1e-6)
+    density = density / (density[inside].max() + 1e-6)
+    y, x = np.unravel_index(np.argmax(bright * (0.2 + density) * inside), mask.shape)
+    return int(x), int(y)
+
+
+def candidates(response, vessels, disc, cfg=Config()):
+    """Hysteresis threshold, removal of vessels and optic disc, area limit. Returns a label map."""
     low = (response > cfg.grow).astype(np.uint8)
+    low[vessels > 0] = 0
+    cv2.circle(low, disc, round(cfg.disc_radius * cfg.diameter), 0, -1)
     low = cv2.morphologyEx(low, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)))
     contours, _ = cv2.findContours(low, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
     labels, k = np.zeros(low.shape, np.int32), 0
@@ -150,7 +187,8 @@ def process(source, cfg=Config()):
         raise FileNotFoundError(source)
     img, mask = separate_background(img, cfg)
     response = enhance(img, mask, cfg)
-    labels = candidates(response, cfg)
+    vessels = find_vessels(img, mask, cfg)
+    labels = candidates(response, vessels, find_disc(img, mask, vessels, cfg), cfg)
     return img, mask, response, labels, region_features(img, labels)
 
 

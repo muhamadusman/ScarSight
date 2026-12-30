@@ -1,0 +1,6 @@
+set,laser,other,TP,FN,FP,TN,sensitivity,sens_low,sens_high,specificity,spec_low,spec_high,accuracy,auc,auc_low,auc_high
+RFMiD validation (threshold chosen here),17,83,15,2,29,54,0.882,0.657,0.967,0.651,0.543,0.744,0.69,0.773,0.647,0.885
+RFMiD test,15,85,7,8,26,59,0.467,0.248,0.699,0.694,0.59,0.782,0.66,0.695,0.569,0.818
+"RFMiD test, one camera only",14,55,7,7,21,34,0.5,0.268,0.732,0.618,0.486,0.735,0.594,0.651,0.481,0.796
+"RFMiD test, laser vs diabetic retinopathy without laser",15,20,7,8,14,6,0.467,0.248,0.699,0.3,0.145,0.519,0.371,0.403,0.203,0.61
+"RFMiD 2.0, all images (external)",16,744,15,1,197,547,0.938,0.717,0.989,0.735,0.702,0.766,0.739,0.918,0.873,0.957
