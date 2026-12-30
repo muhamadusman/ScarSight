@@ -1,0 +1,9 @@
+The photographs in results/figures come from the Retinal Fundus Multi-Disease Image Dataset (RFMiD)
+and are used under the Creative Commons Attribution 4.0 International License (CC BY 4.0),
+https://creativecommons.org/licenses/by/4.0/
+
+S. Pachade, P. Porwal, D. Thulkar, M. Kokare, G. Deshmukh, V. Sahasrabuddhe, L. Giancardo, G. Quellec,
+F. Meriaudeau. Retinal Fundus Multi-Disease Image Dataset (RFMiD): A Dataset for Multi-Disease Detection
+Research. Data 2021, 6(2), 14. https://doi.org/10.3390/data6020014
+
+Changes: cropped, resized, filtered, and overlaid with detected regions.

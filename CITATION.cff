@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "If you use this code in your research, please cite this repository."
+title: "ScarSight"
+type: software
+authors:
+  - family-names: "Akbar"
+    given-names: "Muhammad Usman"
+repository-code: "https://github.com/muhamadusman/ScarSight"
+license: MIT
