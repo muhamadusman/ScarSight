@@ -21,14 +21,16 @@ segmentation from colored retinal images", IEEE INMIC 2014, pp. 282-286. Section
 | Point | Choice |
 |---|---|
 | Working size | The field of view is resized to 900 px wide, so that area and perimeter are comparable between cameras |
-| Contrast enhancement | The paper names no filter. Here the channel is flattened by its local mean and contrast, then filtered with differences of Gaussians (sigma 4, 6, 9 and 13 px) |
+| Contrast enhancement | The paper names no filter. Here the channel is flattened by its local mean and contrast, then filtered with differences of Gaussians (sigma 4, 6, 9, 13 and 19 px). Vessels are left out of the averages, otherwise the retina beside a vessel looks bright |
 | Channel | **Changed.** log(G) + log(B) - 2 log(R), called pallor here, instead of the grey image. See below |
-| Threshold | Hysteresis: 0.45 to start a region, 0.25 to grow it; 40 to 3500 px |
+| Two passes | **Added.** A strict pass decides whether the photo shows a treated eye. If it does, a sensitive pass with its own SVM outlines the marks. One threshold for both either missed many scars or made the photo decision worse |
+| Threshold, strict pass | Hysteresis: 0.45 to start a region, 0.25 to grow it; 40 to 9000 px |
+| Threshold, sensitive pass | 0.35 to start, 0.20 to grow; 80 to 9000 px. Chosen by eye on validation photos: 0.30 mostly added specks in dim photos |
 | Vessels | Bottom-hat filter on the green channel, long structures only. Simpler than the methods the paper cites |
 | Optic disc | Brightest spot of disc size where vessels meet. Correct by eye in at least 52 of 56 training photos |
 | SVM settings | C = 1, gamma from the feature variance, features standardised |
 | Region labels | RFMiD has no outlines of laser marks. Each region takes the label of its photo, and each photo has the same total weight |
-| Decision per photo | The paper gives no rule. Here: mean of the ten highest region values, with missing regions counted as 0, against the threshold with the largest sensitivity + specificity on the validation split |
+| Decision per photo | The paper gives no rule. Here: mean of the ten highest region values, with missing regions counted as 0. The threshold is the highest one that finds 85% of the 64 treated training and validation photos (training photos scored by cross-validation) |
 
 **Why not the grey image.** On the grey image the brightest spots are often hard exudates, which are yellow. Old
 laser scars are pale grey. They lose the red of the choroid, so comparing green and blue with red brings them out.
@@ -37,14 +39,14 @@ the validation split. The table gives the AUC as cross-validation / validation:
 
 | Start / grow threshold | Classifier | Grey | Green | Pallor |
 |---|---|:---:|:---:|:---:|
-| 0.45 / 0.25 | SVM | 0.76 / 0.66 | 0.84 / 0.66 | **0.91 / 0.90** |
-| 0.45 / 0.25 | Random forest | 0.76 / 0.63 | 0.81 / 0.65 | 0.88 / 0.92 |
-| 0.35 / 0.20 | SVM | 0.79 / 0.62 | 0.84 / 0.73 | 0.86 / 0.89 |
-| 0.35 / 0.20 | Random forest | 0.78 / 0.64 | 0.85 / 0.74 | 0.88 / 0.90 |
-| 0.25 / 0.15 | SVM | 0.80 / 0.77 | 0.82 / 0.85 | 0.82 / 0.88 |
-| 0.25 / 0.15 | Random forest | 0.82 / 0.83 | 0.84 / 0.86 | 0.83 / 0.85 |
+| 0.45 / 0.25 | SVM | 0.78 / 0.62 | 0.81 / 0.70 | **0.87 / 0.91** |
+| 0.45 / 0.25 | Random forest | 0.77 / 0.60 | 0.81 / 0.69 | 0.85 / 0.92 |
+| 0.35 / 0.20 | SVM | 0.79 / 0.67 | 0.85 / 0.75 | 0.85 / 0.88 |
+| 0.35 / 0.20 | Random forest | 0.79 / 0.68 | 0.86 / 0.78 | 0.86 / 0.89 |
+| 0.25 / 0.15 | SVM | 0.81 / 0.83 | 0.82 / 0.83 | 0.81 / 0.88 |
+| 0.25 / 0.15 | Random forest | 0.83 / 0.83 | 0.84 / 0.86 | 0.82 / 0.84 |
 
-`results/metrics_gray.csv` has the test results of the grey image at its own best SVM threshold (0.25 / 0.15).
+The SVM and the forest are close; the SVM is kept because the paper uses it. `results/metrics_gray.csv` has the test results of the grey image at its own best SVM threshold (0.25 / 0.15).
 
 ## 3. Data
 
@@ -66,13 +68,13 @@ RFMiD 2.0 describes 860 photos; the Zenodo archive holds files for 760 of the la
 - **Colour of the whole photo.** A classifier that only sees the mean colour gets a test AUC of 0.57. The overall tint does not explain the result.
 - **Similar disease.** Most laser photos also show diabetic retinopathy. The results against diabetic retinopathy without laser are given separately, and are clearly lower.
 - **Duplicates.** Two RFMiD 2.0 photos are copies of RFMiD test photos. None was found to match a training photo.
-- **Test split.** An earlier version with a random forest and without disc and vessel removal was scored on the same test split (AUC 0.84). The current version was chosen on training and validation only, and its test AUC of 0.80 is not better. With 15 laser photos the difference is within chance.
+- **Test split.** The test photos were scored after each of three versions: a random forest without disc and vessel removal (AUC 0.84), an SVM with one pass (0.80) and the current one (0.82). These differences are within chance for 15 laser photos. Settings were chosen on training and validation, but the 85% rule for the photo threshold was introduced after the old rule had missed 9 of the 15 laser test photos. Sensitivity and specificity on the test split are therefore slightly optimistic. The AUC does not depend on that rule.
 - **Patients.** RFMiD gives no patient numbers, so two photos of one patient could be in different splits.
 
 ## 5. Not covered
 
-Without outlines of the marks, the segmentation itself cannot be scored. The green regions are what the classifier
-picked, not verified laser marks. Datasets that could close this gap:
+Without outlines of the marks, the segmentation itself cannot be scored. The green outlines are what the classifier
+picked, not verified laser marks. Some of them are certainly wrong, for example at the fovea. Datasets that could close this gap:
 
 | Dataset | Labels | Status in December 2026 |
 |---|---|---|

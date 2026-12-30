@@ -22,6 +22,7 @@ Laser treatment for diabetic retinopathy leaves small scars on the retina. Scree
 3. **Find candidates.** Threshold the enhanced image, and remove the optic disc and the blood vessels.
 4. **Describe.** Compute nine color, texture and shape features per region.
 5. **Classify.** A support vector machine accepts or rejects each region. The ten strongest regions decide for the photo.
+6. **Outline.** In a treated eye, a second and more sensitive pass outlines the marks.
 
 This follows our INMIC 2014 paper, now on public data. The main change is step 2, which uses color instead of the gray image. [`METHOD.md`](METHOD.md) lists what was kept, what was changed and why.
 
@@ -33,13 +34,13 @@ This follows our INMIC 2014 paper, now on public data. The main change is step 2
 The clearest treated eye in the test set, found correctly:
 
 <p align="center">
-  <img src="results/figures/test_hit_408.png" width="900" alt="Four panels: a fundus photo with a group of grey-green laser scars on the right, the enhanced image with bright spots there, 15 white candidate regions on black, and the photo with 13 accepted regions in green on the scars.">
+  <img src="results/figures/test_hit_408.png" width="900" alt="Four panels: a fundus photo with a group of grey-green laser scars on the right, the enhanced image with bright spots there, 49 white candidate regions on black, and the photo with 30 outlined marks, most of them on the scars.">
 </p>
 
-A treated eye that was missed. Most of the photo is dark, and the scars at the top left are faint:
+A treated eye that was missed. The scars are faint and lie near the edge:
 
 <p align="center">
-  <img src="results/figures/test_miss_608.png" width="900" alt="Four panels of a dark fundus photo: only three candidates are found and one is accepted.">
+  <img src="results/figures/test_miss_290.png" width="900" alt="Four panels of a fundus photo with barely visible scars: 34 candidates are found, but the photo is judged untreated and nothing is outlined.">
 </p>
 
 More examples, including a false alarm, are in [`results/figures`](results/figures).
@@ -50,16 +51,16 @@ These numbers come from a proof run on 500 RFMiD photos. The test set has only 1
 
 | Set | Treated / other | Sensitivity | Specificity | Accuracy | AUC |
 | --- | :---: | :---: | :---: | :---: | :---: |
-| RFMiD test | 15 / 85 | 0.60 (0.36–0.80) | 0.85 (0.76–0.91) | 0.81 | 0.80 (0.69–0.90) |
-| RFMiD test, one camera | 14 / 55 | 0.64 (0.39–0.84) | 0.78 (0.66–0.87) | 0.75 | 0.77 (0.63–0.89) |
-| RFMiD test, other = untreated diabetic retinopathy | 15 / 20 | 0.60 (0.36–0.80) | 0.65 (0.43–0.82) | 0.63 | 0.62 (0.41–0.81) |
-| RFMiD 2.0, not used in training | 16 / 744 | 0.75 (0.51–0.90) | 0.81 (0.78–0.84) | 0.81 | 0.89 (0.81–0.96) |
-| *Gray image as in the paper:* RFMiD test | 15 / 85 | 0.47 (0.25–0.70) | 0.69 (0.59–0.78) | 0.66 | 0.69 (0.57–0.82) |
-| *Gray image as in the paper:* RFMiD 2.0 | 16 / 744 | 0.94 (0.72–0.99) | 0.73 (0.70–0.77) | 0.74 | 0.92 (0.87–0.96) |
+| RFMiD test | 15 / 85 | 0.67 (0.42–0.85) | 0.80 (0.70–0.87) | 0.78 | 0.82 (0.69–0.93) |
+| RFMiD test, one camera | 14 / 55 | 0.71 (0.45–0.88) | 0.73 (0.60–0.83) | 0.72 | 0.81 (0.65–0.92) |
+| RFMiD test, other = untreated diabetic retinopathy | 15 / 20 | 0.67 (0.42–0.85) | 0.55 (0.34–0.74) | 0.60 | 0.68 (0.49–0.85) |
+| RFMiD 2.0, not used in training | 16 / 744 | 0.88 (0.64–0.96) | 0.79 (0.76–0.82) | 0.80 | 0.93 (0.89–0.96) |
+| *Gray image as in the paper:* RFMiD test | 15 / 85 | 0.53 (0.30–0.75) | 0.64 (0.53–0.73) | 0.62 | 0.67 (0.54–0.80) |
+| *Gray image as in the paper:* RFMiD 2.0 | 16 / 744 | 0.94 (0.72–0.99) | 0.72 (0.69–0.75) | 0.72 | 0.91 (0.84–0.96) |
 
 The paper reported a sensitivity of 0.94, a specificity of 0.97 and an accuracy of 0.96 on 380 private photos, 51 of them treated. This run does not reach those numbers. The photos, cameras and labels differ, and the paper leaves several settings open, so the two are not directly comparable.
 
-**Known limits.** RFMiD says which photos show laser scars, but not where. The regions drawn in green are therefore not verified, and the segmentation itself is not scored. Telling scars from the exudates of untreated diabetic retinopathy is the hardest part.
+**Known limits.** RFMiD says which photos show laser scars, but not where. The outlined marks are therefore not verified, some are wrong, and the segmentation itself is not scored. Telling scars from the exudates of untreated diabetic retinopathy is the hardest part.
 
 ## Repository structure
 
@@ -113,6 +114,11 @@ After `run_all.py` has saved the model:
 ```bash
 python detect.py photo.jpg -o marks/
 ```
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `--accept` | `0.5` | Strictness from 0 to 1. Lower values outline more marks, and more false ones |
+| `--always` | – | Outline marks even if the photo is judged untreated |
 
 ## Data
 

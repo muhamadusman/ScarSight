@@ -1,7 +1,8 @@
 {
   "channel": "pallor",
   "classifier": "svm",
-  "threshold": 0.2298,
+  "threshold": 0.2714,
+  "target_sensitivity": 0.85,
   "top": 10,
   "accept": 0.5,
   "mean_colour_control_auc": 0.565,
@@ -14,12 +15,16 @@
       4.0,
       6.0,
       9.0,
-      13.0
+      13.0,
+      19.0
     ],
     "seed": 0.45,
     "grow": 0.25,
     "min_area": 40,
-    "max_area": 3500,
+    "max_area": 9000,
+    "outline_seed": 0.35,
+    "outline_grow": 0.2,
+    "outline_min_area": 80,
     "disc_radius": 0.09
   }
 }

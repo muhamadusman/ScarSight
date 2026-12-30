@@ -18,11 +18,15 @@ class Config:
     rim: float = 0.03          # width of the border strip that is ignored, as a share of the diameter
     background: float = 0.045  # sigma of the background estimate, as a share of the diameter
     channel: str = "pallor"    # "gray" (as in the paper), "green" or "pallor"
-    scales: tuple = (4.0, 6.0, 9.0, 13.0)  # sigma of the blob filters in pixels
+    scales: tuple = (4.0, 6.0, 9.0, 13.0, 19.0)  # sigma of the blob filters in pixels
     seed: float = 0.45         # a candidate must reach this response somewhere
     grow: float = 0.25         # and extends down to this response
     min_area: int = 40
-    max_area: int = 3500
+    max_area: int = 9000
+    # second, more sensitive pass: draws the marks once the photo is judged to be treated
+    outline_seed: float = 0.35
+    outline_grow: float = 0.20
+    outline_min_area: int = 80
     disc_radius: float = 0.09  # candidates this close to the optic disc are dropped, share of the diameter
 
 
@@ -76,15 +80,16 @@ def blob_response(x, m, cfg):
     return response
 
 
-def enhance(img, mask, cfg=Config()):
-    """Blob response in [0, 1].
+def enhance(img, mask, vessels, cfg=Config()):
+    """Blob response in [0, 1]. Vessels are left out of all averages, so that the
+    retina between two dark vessels does not look like a bright spot.
 
     gray:   bright spots on the grey image, as in the paper.
     green:  bright spots on the green channel.
     pallor: spots that are grey next to the orange retina, log(G) + log(B) - 2 log(R).
             Laser scars lose the red of the choroid, also when they are not bright.
     """
-    m = mask.astype(np.float32)
+    m = (mask * (cv2.dilate(vessels, np.ones((5, 5), np.uint8)) == 0)).astype(np.float32)
     if cfg.channel == "pallor":
         b, g, r = cv2.split(np.log(cv2.GaussianBlur(img.astype(np.float32), (0, 0), 1.5) + 8))
         x = g + b - 2 * r
@@ -132,9 +137,11 @@ def find_disc(img, mask, vessels, cfg=Config()):
     return int(x), int(y)
 
 
-def candidates(response, vessels, disc, cfg=Config()):
+def candidates(response, vessels, disc, cfg=Config(), outline=False):
     """Hysteresis threshold, removal of vessels and optic disc, area limit. Returns a label map."""
-    low = (response > cfg.grow).astype(np.uint8)
+    seed, grow, min_area = ((cfg.outline_seed, cfg.outline_grow, cfg.outline_min_area) if outline
+                            else (cfg.seed, cfg.grow, cfg.min_area))
+    low = (response > grow).astype(np.uint8)
     low[vessels > 0] = 0
     cv2.circle(low, disc, round(cfg.disc_radius * cfg.diameter), 0, -1)
     low = cv2.morphologyEx(low, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)))
@@ -144,9 +151,9 @@ def candidates(response, vessels, disc, cfg=Config()):
         x, y, w, h = cv2.boundingRect(c)
         region = np.zeros((h, w), np.uint8)
         cv2.drawContours(region, [c], -1, 1, -1, offset=(-x, -y))
-        if not cfg.min_area <= region.sum() <= cfg.max_area:
+        if not min_area <= region.sum() <= cfg.max_area:
             continue
-        if response[y:y + h, x:x + w][region > 0].max() < cfg.seed:
+        if response[y:y + h, x:x + w][region > 0].max() < seed:
             continue
         k += 1
         labels[y:y + h, x:x + w][region > 0] = k
@@ -181,19 +188,25 @@ def region_features(img, labels):
 
 
 def process(source, cfg=Config()):
-    """All steps before classification, for a file name or a BGR image."""
+    """All steps before classification, for a file name or a BGR image.
+
+    Returns the image, its mask, the blob response, and (labels, features) of the strict
+    pass, which decides on the photo, and of the sensitive pass, which draws the marks.
+    """
     img = source if isinstance(source, np.ndarray) else cv2.imread(str(source), cv2.IMREAD_COLOR)
     if img is None:
         raise FileNotFoundError(source)
     img, mask = separate_background(img, cfg)
-    response = enhance(img, mask, cfg)
     vessels = find_vessels(img, mask, cfg)
-    labels = candidates(response, vessels, find_disc(img, mask, vessels, cfg), cfg)
-    return img, mask, response, labels, region_features(img, labels)
+    response = enhance(img, mask, vessels, cfg)
+    disc = find_disc(img, mask, vessels, cfg)
+    passes = [candidates(response, vessels, disc, cfg, outline) for outline in (False, True)]
+    strict, sensitive = [(labels, region_features(img, labels)) for labels in passes]
+    return img, mask, response, strict, sensitive
 
 
 def overlay(img, labels, keep, color=(0, 255, 0)):
-    """Paint the accepted regions on the photograph."""
-    out = img.copy()
-    out[np.isin(labels, np.flatnonzero(keep) + 1)] = color
-    return out
+    """Outline the accepted regions on the photograph."""
+    marks = np.isin(labels, np.flatnonzero(keep) + 1).astype(np.uint8)
+    contours, _ = cv2.findContours(marks, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    return cv2.drawContours(img.copy(), contours, -1, color, 3)

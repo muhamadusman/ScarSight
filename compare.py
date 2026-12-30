@@ -28,7 +28,7 @@ def extract(path):
     disc = find_disc(img, mask, vessels)
     out = {}
     for channel in CHANNELS:
-        response = enhance(img, mask, replace(Config(), channel=channel))
+        response = enhance(img, mask, vessels, replace(Config(), channel=channel))
         for seed, grow in THRESHOLDS:
             labels = candidates(response, vessels, disc, replace(Config(), seed=seed, grow=grow))
             out[channel, seed, grow] = region_features(img, labels)
