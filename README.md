@@ -24,6 +24,10 @@ Laser treatment for diabetic retinopathy leaves small scars on the retina. Scree
 5. **Classify.** A support vector machine accepts or rejects each region. The ten strongest regions decide for the photo.
 6. **Outline.** In a treated eye, a second and more sensitive pass outlines the marks.
 
+<p align="center">
+  <img src="images/scarsight_architecture.png" width="900" alt="Pipeline in eleven panels. Top row: fundus photo, background mask, detected vessels and optic disc, enhanced contrast. Middle row, strict pass: 15 candidate regions, one enlarged region with its nine feature values, the ranked SVM outputs, and the decision that the photo score 0.87 is above 0.27. Bottom row, sensitive pass: 49 candidate regions, a second SVM, and the photo with 30 outlined marks.">
+</p>
+
 This follows our INMIC 2014 paper, now on public data. The main change is step 2, which uses color instead of the gray image. [`METHOD.md`](METHOD.md) lists what was kept, what was changed and why.
 
 > [!IMPORTANT]
@@ -35,12 +39,6 @@ The clearest treated eye in the test set, found correctly:
 
 <p align="center">
   <img src="results/figures/test_hit_408.png" width="900" alt="Four panels: a fundus photo with a group of grey-green laser scars on the right, the enhanced image with bright spots there, 49 white candidate regions on black, and the photo with 30 outlined marks, most of them on the scars.">
-</p>
-
-A treated eye that was missed. The scars are faint and lie near the edge:
-
-<p align="center">
-  <img src="results/figures/test_miss_290.png" width="900" alt="Four panels of a fundus photo with barely visible scars: 34 candidates are found, but the photo is judged untreated and nothing is outlined.">
 </p>
 
 More examples, including a false alarm, are in [`results/figures`](results/figures).
@@ -73,6 +71,7 @@ The paper reported a sensitivity of 0.94, a specificity of 0.97 and an accuracy 
 | [`detect.py`](detect.py) | Marks laser scars in your own photos |
 | [`download_data.py`](download_data.py) | Downloads the public datasets |
 | [`METHOD.md`](METHOD.md) | Method, settings, checks and data sources |
+| [`images`](images) | Pipeline figure (PNG and PDF) and the script that draws it |
 | [`results`](results) | Sample figures and result tables |
 
 ## Getting started
